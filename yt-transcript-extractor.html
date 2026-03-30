@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Analizador de Transcripciones YouTube</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg-primary: #ffffff;
+    --bg-secondary: #f5f4f0;
+    --text-primary: #1a1a18;
+    --text-secondary: #6b6b67;
+    --text-tertiary: #9c9a92;
+    --border-light: rgba(0,0,0,0.10);
+    --border-mid: rgba(0,0,0,0.18);
+    --radius-md: 8px;
+    --radius-lg: 12px;
+    --green: #1D9E75;
+    --red: #C04828;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg-primary: #1e1e1c;
+      --bg-secondary: #2a2a28;
+      --text-primary: #e8e6de;
+      --text-secondary: #9c9a92;
+      --text-tertiary: #6b6b67;
+      --border-light: rgba(255,255,255,0.08);
+      --border-mid: rgba(255,255,255,0.15);
+      --green: #5DCAA5;
+      --red: #F09595;
+    }
+  }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    min-height: 100vh;
+    padding: 40px 20px;
+  }
+
+  .container { max-width: 720px; margin: 0 auto; }
+
+  h1 { font-size: 22px; font-weight: 500; margin-bottom: 4px; }
+  .subtitle { font-size: 14px; color: var(--text-secondary); margin-bottom: 24px; line-height: 1.5; }
+
+  .tip-box {
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-light);
+    border-radius: var(--radius-lg);
+    padding: 14px 16px;
+    margin-bottom: 24px;
+    font-size: 13px;
+    color: var(--text-secondary);
+    line-height: 1.6;
+  }
+  .tip-box strong { color: var(--text-primary); }
+  .tip-box ol { padding-left: 18px; margin-top: 6px; }
+  .tip-box li { margin-bottom: 3px; }
+
+  .api-row {
+    display: flex; gap: 10px; margin-bottom: 20px; align-items: center;
+  }
+  .api-row input {
+    flex: 1; padding: 10px 14px; border-radius: var(--radius-md);
+    border: 1px solid var(--border-mid); background: var(--bg-secondary);
+    color: var(--text-primary); font-size: 13px; outline: none;
+    font-family: monospace; letter-spacing: 0.03em;
+  }
+  .api-row input:focus { border-color: var(--text-secondary); }
+  .api-row input::placeholder { color: var(--text-tertiary); font-family: inherit; letter-spacing: 0; }
+  .api-label { font-size: 12px; color: var(--text-tertiary); margin-bottom: 6px; }
+  .api-note { font-size: 11px; color: var(--text-tertiary); margin-top: 6px; margin-bottom: 20px; }
+  .api-note a { color: var(--text-secondary); }
+
+  .card {
+    border: 1px solid var(--border-light); border-radius: var(--radius-lg);
+    padding: 18px; margin-bottom: 16px; background: var(--bg-secondary);
+  }
+  .card-label { font-size: 12px; font-weight: 500; color: var(--text-tertiary); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 12px; }
+
+  textarea {
+    width: 100%; padding: 12px; font-size: 13px;
+    font-family: inherit; border-radius: var(--radius-md);
+    border: 1px solid var(--border-light); background: var(--bg-primary);
+    color: var(--text-primary); resize: vertical; outline: none; line-height: 1.6;
+  }
+  textarea:focus { border-color: var(--border-mid); }
+  #transcript-input { min-height: 180px; }
+
+  .char-count { font-size: 11px; color: var(--text-tertiary); text-align: right; margin-top: 6px; }
+
+  button {
+    padding: 11px 20px; border-radius: var(--radius-md); border: none;
+    background: var(--text-primary); color: var(--bg-primary);
+    font-size: 14px; font-weight: 500; cursor: pointer; white-space: nowrap;
+    transition: opacity 0.15s;
+  }
+  button:disabled { opacity: 0.35; cursor: not-allowed; }
+  button:hover:not(:disabled) { opacity: 0.82; }
+
+  .mode-tabs { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
+  .tab {
+    padding: 7px 16px; border-radius: 20px; font-size: 13px; cursor: pointer;
+    border: 1px solid var(--border-mid); background: transparent;
+    color: var(--text-secondary); font-weight: 400; transition: all 0.15s;
+  }
+  .tab.active { background: var(--text-primary); color: var(--bg-primary); border-color: var(--text-primary); }
+  .tab:hover:not(.active) { border-color: var(--text-secondary); color: var(--text-primary); }
+
+  .custom-input { display: none; margin-bottom: 14px; }
+  .custom-input textarea { min-height: 80px; }
+
+  .analyze-btn-wrap { margin-bottom: 16px; }
+
+  .status { font-size: 13px; color: var(--text-secondary); margin-bottom: 14px; min-height: 20px; }
+  .status.error { color: var(--red); }
+  .status.ok { color: var(--green); }
+
+  .spinner {
+    display: inline-block; width: 13px; height: 13px;
+    border: 2px solid var(--border-mid); border-top-color: var(--text-primary);
+    border-radius: 50%; animation: spin 0.65s linear infinite; vertical-align: middle; margin-right: 6px;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .result-box {
+    width: 100%; min-height: 200px; padding: 14px; font-size: 14px; line-height: 1.75;
+    border-radius: var(--radius-md); border: 1px solid var(--border-light);
+    background: var(--bg-primary); color: var(--text-primary);
+    white-space: pre-wrap; overflow-y: auto; max-height: 500px;
+  }
+
+  .copy-btn {
+    background: transparent; color: var(--text-secondary);
+    border: 1px solid var(--border-mid);
+    padding: 6px 14px; font-size: 12px; font-weight: 400; margin-top: 12px;
+  }
+  .copy-btn:hover { color: var(--text-primary); }
+
+  hr { border: none; border-top: 1px solid var(--border-light); margin: 24px 0; }
+  .section-title { font-size: 14px; font-weight: 500; margin-bottom: 14px; }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <h1>Analizador de Transcripciones YouTube</h1>
+  <p class="subtitle">Pega la transcripción de cualquier video y deja que Claude la analice para guiones, investigación de competencia y más.</p>
+
+  <div class="api-label">API Key de Anthropic</div>
+  <div class="api-row">
+    <input type="password" id="api-key" placeholder="sk-ant-..." autocomplete="off" />
+  </div>
+  <p class="api-note">Tu key nunca sale de tu browser. Consíguela en <a href="https://console.anthropic.com/settings/keys" target="_blank">console.anthropic.com</a></p>
+
+  <div class="tip-box">
+    <strong>¿Cómo obtener la transcripción de YouTube?</strong>
+    <ol>
+      <li>Abre el video en YouTube</li>
+      <li>Click en los <strong>tres puntos (···)</strong> debajo del video</li>
+      <li>Selecciona <strong>"Mostrar transcripción"</strong></li>
+      <li>Selecciona todo el texto y cópialo aquí abajo</li>
+    </ol>
+  </div>
+
+  <div class="card">
+    <div class="card-label">Transcripción</div>
+    <textarea id="transcript-input" placeholder="Pega aquí la transcripción del video..."></textarea>
+    <div class="char-count" id="char-count">0 caracteres</div>
+  </div>
+
+  <hr>
+
+  <p class="section-title">¿Qué quieres que Claude haga con esta transcripción?</p>
+  <div class="mode-tabs">
+    <button class="tab active" onclick="selectMode(this, 'guion')">Ideas de guión</button>
+    <button class="tab" onclick="selectMode(this, 'competencia')">Análisis de competencia</button>
+    <button class="tab" onclick="selectMode(this, 'resumen')">Resumen ejecutivo</button>
+    <button class="tab" onclick="selectMode(this, 'hooks')">Hooks / Ganchos</button>
+    <button class="tab" onclick="selectMode(this, 'libre')">Consulta libre</button>
+  </div>
+
+  <div class="custom-input" id="libre-input">
+    <textarea id="custom-prompt" placeholder="Escribe lo que quieres extraer o analizar de la transcripción..."></textarea>
+  </div>
+
+  <div class="analyze-btn-wrap">
+    <button id="analyze-btn" onclick="analyzeTranscript()">Analizar con Claude</button>
+  </div>
+  <div id="analyze-status" class="status"></div>
+
+  <div id="result-section" style="display:none;">
+    <div class="card">
+      <div class="card-label" id="result-title">Resultado</div>
+      <div class="result-box" id="result-box"></div>
+      <button class="copy-btn" onclick="copyResult(this)">Copiar resultado</button>
+    </div>
+  </div>
+
+</div>
+
+<script>
+let currentMode = 'guion';
+
+const transcriptInput = document.getElementById('transcript-input');
+const charCount = document.getElementById('char-count');
+
+transcriptInput.addEventListener('input', () => {
+  const len = transcriptInput.value.length;
+  const words = transcriptInput.value.trim().split(/\s+/).filter(Boolean).length;
+  charCount.textContent = `${len.toLocaleString()} caracteres · ~${Math.ceil(words / 150)} min de lectura`;
+});
+
+function selectMode(el, mode) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  el.classList.add('active');
+  currentMode = mode;
+  document.getElementById('libre-input').style.display = mode === 'libre' ? 'block' : 'none';
+}
+
+const modePrompts = {
+  guion: `Eres un experto en contenido para YouTube y redes sociales. Analiza esta transcripción y extrae:
+
+1. **Estructura narrativa**: ¿Cómo está organizado el video? ¿Qué funciona bien?
+2. **Ideas de guión derivadas**: 3-5 ideas de videos propios que puedas crear inspirándote en este contenido (sin copiar, sino tomando el tema desde otro ángulo)
+3. **Ángulos únicos no cubiertos**: ¿Qué temas relacionados dejó sin explorar este video?
+4. **Gancho principal**: ¿Cómo abre el video y qué tan efectivo es?
+5. **Estructura recomendada**: Si fueras a hacer un video sobre este tema, ¿cómo lo estructurarías?
+
+Sé específico y accionable. Responde en español.`,
+
+  competencia: `Eres un estratega de contenido digital. Analiza esta transcripción desde una perspectiva de inteligencia competitiva:
+
+1. **Propuesta de valor del creador**: ¿Qué hace diferente a este creador? ¿Cuál es su ángulo único?
+2. **Tono y estilo**: ¿Formal/informal? ¿Educativo/entretenimiento? ¿Cómo habla a su audiencia?
+3. **Palabras clave y temas centrales**: Lista los temas principales que toca.
+4. **Puntos fuertes**: ¿Qué hace bien que puedas aprender o adaptar?
+5. **Puntos débiles / oportunidades**: ¿Qué no cubre bien? ¿Dónde hay espacio para diferenciarte?
+6. **Audiencia objetivo**: ¿A quién parece estar hablando?
+
+Responde en español con un análisis honesto y accionable.`,
+
+  resumen: `Resume esta transcripción de forma clara y estructurada:
+
+1. **Idea principal** (1-2 oraciones)
+2. **Puntos clave** (máximo 5 bullets)
+3. **Conclusión o llamado a la acción del video**
+4. **Cita o momento más memorable**
+
+Sé conciso. Máximo 300 palabras. Responde en español.`,
+
+  hooks: `Eres especialista en copywriting para video. Analiza esta transcripción y:
+
+1. **Identifica el gancho actual**: ¿Cómo abre el video? ¿Es efectivo?
+2. **Genera 5 hooks alternativos** para un video sobre este mismo tema — uno por cada tipo:
+   - Pregunta provocadora
+   - Dato sorprendente o estadística
+   - Historia/anécdota corta
+   - Afirmación contraintuitiva
+   - Promesa directa de beneficio
+3. **Ganchos para Shorts/Reels** (máximo 5 segundos de lectura): genera 3 opciones ultra-cortas
+
+Responde en español dominicano, tono conversacional.`,
+
+  libre: ''
+};
+
+async function analyzeTranscript() {
+  const transcript = transcriptInput.value.trim();
+  const apiKey = document.getElementById('api-key').value.trim();
+  const statusEl = document.getElementById('analyze-status');
+  const btn = document.getElementById('analyze-btn');
+  const resultSection = document.getElementById('result-section');
+  const resultBox = document.getElementById('result-box');
+  const resultTitle = document.getElementById('result-title');
+
+  if (!apiKey) {
+    statusEl.className = 'status error';
+    statusEl.textContent = 'Ingresa tu API key de Anthropic primero.';
+    return;
+  }
+  if (!transcript) {
+    statusEl.className = 'status error';
+    statusEl.textContent = 'Pega una transcripción primero.';
+    return;
+  }
+
+  let systemPrompt = modePrompts[currentMode];
+  if (currentMode === 'libre') {
+    const custom = document.getElementById('custom-prompt').value.trim();
+    if (!custom) { statusEl.className = 'status error'; statusEl.textContent = 'Escribe tu consulta primero.'; return; }
+    systemPrompt = custom + '\n\nResponde en español.';
+  }
+
+  btn.disabled = true;
+  statusEl.className = 'status';
+  statusEl.innerHTML = '<span class="spinner"></span>Claude está analizando...';
+  resultSection.style.display = 'none';
+  resultBox.textContent = '';
+
+  const titles = {
+    guion: 'Ideas de guión — Claude',
+    competencia: 'Análisis de competencia — Claude',
+    resumen: 'Resumen ejecutivo — Claude',
+    hooks: 'Hooks y ganchos — Claude',
+    libre: 'Resultado del análisis — Claude'
+  };
+  resultTitle.textContent = titles[currentMode];
+
+  const truncated = transcript.length > 12000
+    ? transcript.substring(0, 12000) + '... [transcripción truncada]'
+    : transcript;
+
+  try {
+    const response = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': apiKey,
+        'anthropic-version': '2023-06-01',
+        'anthropic-dangerous-direct-browser-access': 'true'
+      },
+      body: JSON.stringify({
+        model: 'claude-sonnet-4-20250514',
+        max_tokens: 1500,
+        system: systemPrompt,
+        messages: [{ role: 'user', content: `Aquí está la transcripción del video:\n\n${truncated}` }]
+      })
+    });
+
+    const data = await response.json();
+    if (data.error) throw new Error(data.error.message);
+
+    const result = data.content?.[0]?.text || 'No se obtuvo respuesta.';
+    resultBox.textContent = result;
+    resultSection.style.display = 'block';
+    statusEl.className = 'status ok';
+    statusEl.textContent = '✓ Análisis completado.';
+
+  } catch (err) {
+    statusEl.className = 'status error';
+    statusEl.textContent = 'Error: ' + (err.message || 'intenta de nuevo.');
+  }
+
+  btn.disabled = false;
+}
+
+function copyResult(btn) {
+  const text = document.getElementById('result-box').textContent;
+  navigator.clipboard.writeText(text).then(() => {
+    const orig = btn.textContent;
+    btn.textContent = '¡Copiado!';
+    setTimeout(() => { btn.textContent = orig; }, 1500);
+  });
+}
+</script>
+</body>
+</html>
